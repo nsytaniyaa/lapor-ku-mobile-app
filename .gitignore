@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+dist/
+**/dist/
+
+# Expo
+.expo/
+**/.expo/
+
+# Environment
+.env
+.env.local
+**/.env
+
+# QA output (regenerated setiap run, tidak perlu di-track)
+qa/results/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Claude Code local config (bukan bagian dari project)
+mobile-app/.claude/
+
+# Test coverage reports (regenerated setiap npm test)
+coverage/
+**/coverage/

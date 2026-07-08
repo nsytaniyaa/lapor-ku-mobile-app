@@ -1,0 +1,132 @@
+name: lapor-ku
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: lapor-ku-postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_DB: lapor_ku
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - lapor-ku-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d lapor_ku"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  activemq:
+    image: apache/activemq-classic:5.18.3
+    container_name: lapor-ku-activemq
+    ports:
+      - "61616:61616"
+      - "8161:8161"
+    environment:
+      ACTIVEMQ_ADMIN_LOGIN: admin
+      ACTIVEMQ_ADMIN_PASSWORD: admin123
+    networks:
+      - lapor-ku-network
+    restart: on-failure
+
+  auth-service:
+    build: ./backend/auth-service
+    container_name: lapor-ku-auth
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: admin
+      DB_PASS: admin123
+      DB_NAME: lapor_ku
+      JWT_SECRET: rahasia_jwt_lapor_ku_2024
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - lapor-ku-network
+    restart: on-failure
+
+  report-service:
+    build: ./backend/report-service
+    container_name: lapor-ku-report
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: admin
+      DB_PASS: admin123
+      DB_NAME: lapor_ku
+      ACTIVEMQ_HOST: activemq
+      ACTIVEMQ_PORT: 61613
+      ACTIVEMQ_USER: admin
+      ACTIVEMQ_PASS: admin123
+      JWT_SECRET: rahasia_jwt_lapor_ku_2024
+    depends_on:
+      postgres:
+        condition: service_healthy
+      activemq:
+        condition: service_started
+    networks:
+      - lapor-ku-network
+    restart: on-failure
+
+  notification-service:
+    build: ./backend/notification-service
+    container_name: lapor-ku-notif
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      ACTIVEMQ_HOST: activemq
+      ACTIVEMQ_PORT: 61613
+      ACTIVEMQ_USER: admin
+      ACTIVEMQ_PASS: admin123
+    depends_on:
+      activemq:
+        condition: service_started
+    networks:
+      - lapor-ku-network
+    restart: on-failure
+
+  api-gateway:
+    build: ./backend/api-gateway
+    container_name: lapor-ku-gateway
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      AUTH_SERVICE_URL: http://auth-service:3001
+      REPORT_SERVICE_URL: http://report-service:3002
+      JWT_SECRET: rahasia_jwt_lapor_ku_2024
+    depends_on:
+      - auth-service
+      - report-service
+      - notification-service
+    networks:
+      - lapor-ku-network
+    restart: on-failure
+
+  mobile-app:
+    build: ./mobile-app
+    container_name: lapor-ku-mobile
+    network_mode: host
+    environment:
+      REACT_NATIVE_PACKAGER_HOSTNAME: 10.146.130.111
+    tty: true
+    stdin_open: true
+    restart: on-failure
+
+networks:
+  lapor-ku-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
