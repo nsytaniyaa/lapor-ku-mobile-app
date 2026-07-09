@@ -1,198 +1,146 @@
-# LAPOR-KU — Sistem Pelaporan Masalah Kampus
+# LAPOR-KU
 
-Sistem pelaporan masalah berbasis arsitektur microservices dengan aplikasi mobile
-(React Native/Expo) sebagai antarmuka pengguna. Proyek ini dikembangkan untuk
-memenuhi Tugas Akhir/UAS pada mata kuliah:
+Aplikasi pelaporan masalah kampus, dibangun pakai arsitektur microservices di backend dan React Native (Expo) di sisi mobile. Ini project buat memenuhi tiga mata kuliah sekaligus — Microservices, Penjaminan Mutu Perangkat Lunak (SQA), dan Hybrid Programming — jadi selain aplikasinya harus jalan, ada juga bagian testing otomatis dan containerization yang sengaja dikerjain serius, bukan cuma tempelan.
 
-- **Microservices** — arsitektur backend, komunikasi antar-service (sinkron & asinkron)
-- **Software Quality Assurance (SQA)** — unit testing, integration testing, test plan & execution report
-- **Hybrid Programming** — pengembangan aplikasi mobile lintas platform dengan React Native/Expo
+Singkatnya, mahasiswa bisa lapor masalah di sekitar kampus (lampu mati, fasilitas rusak, dll) lengkap sama foto dan lokasi GPS, terus admin bisa pantau dan proses laporan itu dari dashboard-nya sendiri.
 
----
+## Yang bisa dilakuin aplikasi ini
 
-## Daftar Isi
-
-1. [Fitur Utama](#fitur-utama)
-2. [Arsitektur Sistem](#arsitektur-sistem)
-3. [Tech Stack](#tech-stack)
-4. [Struktur Folder](#struktur-folder)
-5. [Prasyarat](#prasyarat)
-6. [Instalasi & Menjalankan Sistem](#instalasi--menjalankan-sistem)
-7. [Menghubungkan Aplikasi Mobile (HP Fisik)](#menghubungkan-aplikasi-mobile-hp-fisik)
-8. [Akun untuk Testing](#akun-untuk-testing)
-9. [Menjalankan Automated Testing](#menjalankan-automated-testing)
-10. [Keputusan Desain & Keterbatasan yang Disadari](#keputusan-desain--keterbatasan-yang-disadari)
-
----
-
-## Fitur Utama
-
-**Mahasiswa:**
-- Registrasi & login (JWT authentication)
-- Buat laporan masalah lengkap dengan foto (kamera/galeri), lokasi GPS, dan kategori
-- Edit laporan (selama masih berstatus `pending`)
+Kalau login sebagai mahasiswa:
+- Daftar & login (pake JWT, bukan session biasa)
+- Bikin laporan — isi judul, deskripsi, pilih kategori, ambil foto dari kamera/galeri, dan ambil koordinat GPS
+- Edit laporan sendiri, tapi cuma selama statusnya masih "pending" — begitu admin mulai proses, laporannya kekunci dari edit
 - Hapus laporan
-- Mode offline: laporan tersimpan lokal (SQLite) saat tanpa koneksi, auto-sync saat online kembali
-- Beri rating & ulasan (feedback) untuk laporan yang sudah `resolved`
-- Lihat ulasan komunitas dari pengguna lain
+- Kalau lagi nggak ada internet, laporan tetep bisa dibuat dan disimpen lokal (SQLite), nanti otomatis ke-sync begitu online lagi
+- Kasih rating & ulasan buat laporan yang udah "resolved"
+- Liat ulasan dari mahasiswa lain juga (community reviews)
 
-**Admin:**
-- Dashboard statistik (grafik laporan per bulan, per kategori, per status)
-- Kelola seluruh laporan lintas pengguna (ubah status: pending → in_progress → resolved)
-- Export laporan ke Excel per periode (bulan/tahun)
-- Lihat seluruh ulasan & rating dari pengguna
+Kalau login sebagai admin:
+- Dashboard yang nunjukkin statistik — grafik laporan per bulan, per kategori, per status
+- Bisa liat dan kelola semua laporan dari semua mahasiswa, ubah statusnya (pending → in_progress → resolved)
+- Export laporan ke Excel per periode bulan/tahun
+- Liat semua ulasan & rating yang masuk
 
----
+## Arsitekturnya kayak gimana
 
-## Arsitektur Sistem
+Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede:
 ┌─────────────────┐
-                      │   Mobile App    │
-                      │  (React Native  │
-                      │   / Expo Go)    │
-                      └────────┬────────┘
-                               │ HTTP
-                      ┌────────▼────────┐
-                      │   API Gateway   │  ← verifikasi JWT, routing
-                      │    (:3000)      │
-                      └───┬────────┬────┘
-                ┌─────────┘        └─────────┐
-        ┌───────▼──────┐          ┌──────────▼───────┐
-        │ Auth Service │          │  Report Service   │
-        │   (:3001)    │          │     (:3002)       │
-        └──────┬───────┘          └─────┬──────┬──────┘
-               │                         │      │
-        ┌──────▼───────┐                 │      │ publish
-        │  PostgreSQL   │◄────────────────┘      │ "report.created"
-        └───────────────┘                        │
-                                            ┌──────▼───────┐
-                                            │   ActiveMQ    │
-                                            │  (STOMP :61613)│
-                                            └──────┬───────┘
-                                                   │ subscribe
-                                          ┌────────▼─────────┐
-                                          │ Notification      │
-                                          │ Service (:3003)   │
-                                          └───────────────────┘
-**Pola komunikasi:**
-- **Sinkron (REST/HTTP)** — Mobile App ↔ API Gateway ↔ Auth/Report Service
-- **Asinkron (Message Queue)** — Report Service mempublikasikan event ke ActiveMQ,
-  Notification Service mengonsumsi secara independen (decoupled, tahan terhadap
-  downtime salah satu service)
+                  │   Mobile App    │
+                  │  (React Native  │
+                  │   / Expo Go)    │
+                  └────────┬────────┘
+                           │ HTTP
+                  ┌────────▼────────┐
+                  │   API Gateway   │  <- ini yang cek JWT & atur routing
+                  │    (:3000)      │
+                  └───┬────────┬────┘
+            ┌─────────┘        └─────────┐
+    ┌───────▼──────┐          ┌──────────▼───────┐
+    │ Auth Service │          │  Report Service   │
+    │   (:3001)    │          │     (:3002)       │
+    └──────┬───────┘          └─────┬──────┬──────┘
+           │                         │      │
+    ┌──────▼───────┐                 │      │ publish event
+    │  PostgreSQL   │◄────────────────┘      │ "report.created"
+    └───────────────┘                        │
+                                        ┌──────▼───────┐
+                                        │   ActiveMQ    │
+                                        │  (STOMP :61613)│
+                                        └──────┬───────┘
+                                               │ subscribe
+                                      ┌────────▼─────────┐
+                                      │ Notification      │
+                                      │ Service (:3003)   │
+                                      └───────────────────┘
+Kenapa dipisah kayak gini? Soalnya ada dua pola komunikasi yang beda kebutuhannya:
 
----
+- **Yang sinkron (langsung nunggu jawaban)** — kayak login atau ambil daftar laporan, itu lewat REST API biasa: mobile app manggil API Gateway, diteruskan ke service yang bersangkutan.
+- **Yang asinkron (nggak perlu nunggu)** — misalnya pas ada laporan baru masuk, Report Service nggak perlu nunggu Notification Service selesai kirim notif dulu baru lanjut. Dia cukup "lempar" pesan ke ActiveMQ, terus lanjut kerjaannya sendiri. Notification Service yang bakal ambil pesan itu kapan pun dia siap. Jadi kalau misalnya Notification Service lagi down, Report Service tetep jalan normal — nggak ikut kena imbas.
 
-## Tech Stack
+## Teknologi yang dipake
 
-| Layer | Teknologi |
+| Bagian | Teknologi |
 |---|---|
-| Mobile App | React Native (Expo SDK 54), TypeScript |
-| Backend | Node.js 20, Express.js, TypeScript |
+| Mobile | React Native (Expo SDK 54), TypeScript |
+| Backend | Node.js 20, Express, TypeScript |
 | Database | PostgreSQL 15 |
-| Message Broker | Apache ActiveMQ 5.18 (protokol STOMP) |
-| Auth | JWT (JSON Web Token) |
-| Offline Storage | SQLite (expo-sqlite) |
-| Containerization | Docker & Docker Compose |
-| Unit Testing | Jest, Supertest |
-| Integration Testing | Robot Framework (RequestsLibrary) |
-| Charting & Export | react-native-chart-kit, xlsx |
+| Message Broker | ActiveMQ 5.18 (protokol STOMP) |
+| Auth | JWT |
+| Offline storage | SQLite (expo-sqlite) |
+| Container | Docker & Docker Compose |
+| Unit test | Jest, Supertest |
+| Integration test | Robot Framework |
+| UI automation test | Appium + WebdriverIO |
+| Chart & export Excel | react-native-chart-kit, xlsx |
 
----
-
-## Struktur Folder
+## Struktur folder
 lapor-ku/
 ├── backend/
-│   ├── api-gateway/          # Reverse proxy + JWT verification
-│   ├── auth-service/         # Registrasi, login, verifikasi token
-│   ├── report-service/       # CRUD laporan, kategori, status, feedback
-│   └── notification-service/ # Consumer ActiveMQ, notifikasi asinkron
-├── mobile-app/                # React Native / Expo app
+│   ├── api-gateway/          # gerbang masuk semua request, cek JWT
+│   ├── auth-service/         # register, login, verifikasi token
+│   ├── report-service/       # inti logic: CRUD laporan, kategori, status, feedback
+│   └── notification-service/ # dengerin ActiveMQ, kirim notifikasi
+├── mobile-app/                # aplikasi Expo-nya
 ├── docker/
-│   └── README.md              # Referensi konfigurasi Docker
-├── docker-compose.yml          # Orkestrasi seluruh sistem (1 perintah)
+│   └── README.md              # penjelasan config docker
+├── docker-compose.yml          # satu file buat jalanin semuanya sekaligus
 ├── qa/
-│   └── robot-tests/            # Integration test (Robot Framework)
-└── README.md                   # Dokumen ini
----
+│   ├── robot-tests/            # integration test (level API)
+│   └── appium-tests/           # UI automation test (level tampilan HP)
+└── README.md
+## Sebelum mulai
 
-## Prasyarat
+Yang perlu ada di komputer kamu:
+- Docker & Docker Compose
+- Node.js v20 ke atas (opsional, cuma dibutuhin kalau mau jalanin test di luar container)
+- Expo Go terinstall di HP
+- HP dan laptop harus nyambung ke jaringan WiFi yang sama
 
-Sebelum menjalankan sistem ini, pastikan sudah terinstall:
+Satu hal yang penting dicatat: project ini dikembangin di **WSL2 (Ubuntu) di atas Windows**, dan Docker-nya native langsung di WSL2 (bukan Docker Desktop). Kalau dijalanin di environment lain (Mac, Linux native, atau Docker Desktop di Windows), kemungkinan besar bagian networking-nya (terutama buat nyambungin HP ke Metro bundler) perlu disesuaikan lagi — udah aku jelasin di bagian bawah.
 
-- **Docker & Docker Compose** (`docker --version`, `docker compose version`)
-- **Node.js v20+** (hanya diperlukan jika ingin menjalankan test secara lokal di luar container)
-- **Expo Go** terinstall di HP (Android/iOS) — untuk mencoba aplikasi mobile
-- HP dan komputer/laptop **berada di jaringan WiFi yang sama**
+## Cara jalanin
 
-> **Catatan lingkungan pengembangan:** Sistem ini dikembangkan dan diuji di atas
-> **WSL2 (Ubuntu) di Windows**, dengan Docker Engine native (bukan Docker Desktop).
-> Jika dijalankan di lingkungan lain (macOS/Linux native/Docker Desktop Windows),
-> langkah pada bagian [Menghubungkan Aplikasi Mobile](#menghubungkan-aplikasi-mobile-hp-fisik)
-> mungkin perlu disesuaikan — lihat catatan di bagian tersebut.
-
----
-
-## Instalasi & Menjalankan Sistem
-
-### 1. Clone repository
-
+Clone dulu:
 ```bash
 git clone https://github.com/nsytaniyaa/lapor-ku-mobile-app.git
 cd lapor-ku-mobile-app
 ```
 
-### 2. Jalankan seluruh sistem dengan satu perintah
-
+Terus tinggal satu perintah buat nyalain semuanya — postgres, activemq, 4 backend service, sampai Metro bundler-nya:
 ```bash
 docker compose up -d
 ```
 
-Perintah ini akan menjalankan **7 container** sekaligus:
-- `postgres` — database
-- `activemq` — message broker
-- `auth-service`, `report-service`, `notification-service`, `api-gateway` — backend microservices
-- `mobile-app` — Metro bundler (Expo)
-
-### 3. Verifikasi semua service berjalan
-
+Cek semua container udah nyala:
 ```bash
 docker compose ps
 ```
 
-Pastikan semua service berstatus `Up` (postgres akan menunjukkan `(healthy)`).
+Semuanya harus status `Up` (postgres bakal nunjukkin `(healthy)`).
 
-### 4. Cek backend dapat diakses
-
+Terakhir, tes backend-nya bisa diakses atau nggak:
 ```bash
 curl http://localhost:3000/health
 ```
+Kalau balikannya JSON `{"status":"API Gateway berjalan", ...}`, berarti aman.
 
-Harus mengembalikan JSON `{"status":"API Gateway berjalan", ...}`.
+## Nyambungin ke HP fisik
 
----
+Nah ini bagian yang paling ribet, jujur aja. Karena `mobile-app` dijalanin di dalam container dengan `network_mode: host` (biar cocok sama Docker native di WSL2), Metro bundler-nya numpang jaringan WSL2 — bukan langsung jaringan Windows. Jadi ada beberapa lapis yang perlu disambungin biar HP bisa nemu Metro-nya.
 
-## Menghubungkan Aplikasi Mobile (HP Fisik)
+Kalau kamu jalanin ini di WSL2 kayak aku:
 
-Karena `mobile-app` di-container-kan dengan `network_mode: host` (agar kompatibel
-dengan Docker native di WSL2), Metro bundler akan langsung menumpang jaringan
-host WSL2 — bukan jaringan Windows secara langsung. Berikut langkah untuk
-menjembataninya:
-
-### Jika menjalankan di WSL2 (Windows)
-
-**1. Cari IP WSL2 dan IP Windows:**
-
+**1. Cari IP WSL2 dan IP Windows**
 ```bash
-# Di WSL2 — cek IP WSL2
+# di WSL2
 hostname -I
 ```
-
 ```powershell
-# Di PowerShell Windows — cek IP Windows di jaringan WiFi/hotspot aktif
+# di PowerShell Windows
 ipconfig | findstr "IPv4"
 ```
 
-**2. Buat port forwarding dari Windows ke WSL2** (jalankan di PowerShell **Administrator**):
-
+**2. Bikin port forwarding dari Windows ke WSL2** (jalanin di PowerShell yang dibuka sebagai Administrator)
 ```powershell
 netsh interface portproxy add v4tov4 listenport=3000 listenaddress=0.0.0.0 connectport=3000 connectaddress=<IP_WSL2>
 netsh interface portproxy add v4tov4 listenport=3001 listenaddress=0.0.0.0 connectport=3001 connectaddress=<IP_WSL2>
@@ -200,112 +148,90 @@ netsh interface portproxy add v4tov4 listenport=3002 listenaddress=0.0.0.0 conne
 netsh interface portproxy add v4tov4 listenport=8081 listenaddress=0.0.0.0 connectport=8081 connectaddress=<IP_WSL2>
 ```
 
-**3. Izinkan port di Windows Firewall:**
-
+**3. Buka portnya di firewall Windows**
 ```powershell
 netsh advfirewall firewall add rule name="LaporKu Backend" dir=in action=allow protocol=TCP localport=3000,3001,3002
 netsh advfirewall firewall add rule name="LaporKu Metro" dir=in action=allow protocol=TCP localport=8081
 ```
 
-**4. Set environment variable Metro agar broadcast IP Windows yang benar:**
-
-Edit `docker-compose.yml`, pada service `mobile-app`, sesuaikan:
+**4. Kasih tau Metro alamat IP Windows yang bener**, biar QR code yang dia generate itu bener-bener bisa dijangkau HP. Edit `docker-compose.yml`, di bagian service `mobile-app`:
 ```yaml
 environment:
   REACT_NATIVE_PACKAGER_HOSTNAME: <IP_WINDOWS>
 ```
-Lalu jalankan ulang: `docker compose up -d mobile-app`
+lalu restart:
+```bash
+docker compose up -d mobile-app
+```
 
-**5. Update `mobile-app/src/config/api.ts`** agar aplikasi mengarah ke IP Windows:
+**5. Update juga IP di kode mobile app** (`mobile-app/src/config/api.ts`):
 ```typescript
 export const API_BASE_URL = 'http://<IP_WINDOWS>:3000';
 ```
 
-**6. Scan QR code** yang muncul di log Metro:
+**6. Buka Expo Go di HP, scan QR yang muncul di log:**
 ```bash
 docker logs lapor-ku-mobile --tail=30
 ```
-Buka Expo Go di HP → scan QR tersebut.
 
-> ⚠️ **Catatan penting:** IP WSL2 dan IP Windows dapat **berubah setiap restart**.
-> Jika koneksi gagal setelah restart laptop, ulangi langkah 1–5 dengan IP yang baru.
+Kalau dijalanin di Mac/Linux native atau Docker Desktop, ini semua nggak perlu — tinggal pastiin HP dan laptop satu jaringan, terus pake IP LAN laptop biasa aja buat `api.ts` dan waktu scan QR. Kemungkinan `network_mode: host` juga perlu diganti jadi port mapping biasa (`ports:`), tergantung dukungan platform Docker-nya.
 
-### Jika menjalankan di macOS/Linux native atau Docker Desktop
+**Heads up:** IP WSL2 dan IP Windows itu bisa berubah tiap kali laptop restart, ganti WiFi, atau bahkan kadang tanpa sebab jelas. Kalau tiba-tiba HP nggak bisa connect padahal kemarin bisa, coba cek dulu apa IP-nya masih sama — kalau beda, ulangi langkah 1–5 dengan IP yang baru. Ini kejadian berkali-kali pas development, jadi bukan hal aneh kalau nemu masalah yang sama.
 
-Tidak perlu port forwarding — cukup pastikan HP dan komputer di jaringan yang
-sama, lalu gunakan IP LAN komputer langsung di `api.ts` dan saat scan QR.
-`network_mode: host` mungkin perlu diganti ke port mapping biasa (`ports:`)
-tergantung dukungan platform Docker yang dipakai.
-
----
-
-## Akun untuk Testing
+## Akun buat testing
 
 | Role | Email | Password |
 |---|---|---|
-| Admin | `admin@lapor-ku.com` | `AdminLapor123` |
-| Mahasiswa | *(buat baru via halaman Register di aplikasi)* | — |
+| Admin | admin@lapor-ku.com | AdminLapor123 |
+| Mahasiswa | daftar sendiri lewat halaman Register di app | — |
 
----
+## Cara jalanin testing
 
-## Menjalankan Automated Testing
+Ada tiga lapis testing di project ini, masing-masing ngecek hal yang beda.
 
-### Unit Test (Jest)
+### 1. Unit Test (Jest)
+
+Ini yang paling "dalam" — ngetes fungsi-fungsi di controller satu-satu, langsung ke kodenya.
 
 ```bash
 cd backend/auth-service && npm install && npm test
 cd backend/report-service && npm install && npm test
 ```
 
-Hasil saat ini: **53 test case**, seluruhnya *passed*, coverage >90% pada
-seluruh controller yang diuji.
+Hasil terakhir: 14 test case di auth-service (semua pass, coverage 100%), 39 test case di report-service (semua pass, coverage gabungan 93.08%). Threshold minimal yang diminta 70%, jadi ini jauh di atasnya.
 
-### Integration Test (Robot Framework)
+### 2. Integration Test (Robot Framework)
 
-Pastikan seluruh backend sudah berjalan (`docker compose up -d`), lalu:
+Ini ngetes alur lewat API beneran — jalan langsung ke backend yang lagi nyala, bukan mock.
 
+Pastiin backend udah jalan dulu (`docker compose up -d`), terus:
 ```bash
 pip3 install robotframework robotframework-requests --break-system-packages
 cd qa/robot-tests
 robot --outputdir ../results lapor_ku_api.robot
 ```
 
-Hasil saat ini: **26 test case**, seluruhnya *passed*. Mencakup: autentikasi,
-CRUD laporan, otorisasi role admin, alur status laporan (pending → in_progress
-→ resolved), dan seluruh siklus feedback/rating.
+26 test case, semua pass. Nyakup autentikasi, CRUD laporan, cek hak akses admin vs mahasiswa, alur status laporan, sampe seluruh proses feedback/rating.
 
-> Beberapa test case admin membutuhkan akun admin sudah ter-seed di database
-> (lihat tabel [Akun untuk Testing](#akun-untuk-testing)). Jika database baru
-> di-reset (volume Docker dihapus), akun admin perlu dibuat ulang secara manual
-> via `psql` sebelum menjalankan ulang test suite.
+Beberapa test case butuh akun admin udah ada duluan di database. Kalau kebetulan volume Docker-nya baru di-reset (jadi database kosong lagi), akun admin perlu dibikin ulang manual dulu lewat `psql` sebelum Robot Framework dijalanin — kalau nggak, test yang butuh akses admin bakal gagal semua, bukan karena bug di kode.
 
----
+### 3. UI Automation Test (Appium)
 
-## Keputusan Desain & Keterbatasan yang Disadari
+Ini yang paling "luar" — beneran ngetes tampilan di layar HP, bukan cuma API.
 
-Bagian ini mendokumentasikan trade-off yang diambil secara sadar selama
-pengembangan, beserta alasannya:
+Setup-nya agak beda, dijelasin lengkap di `qa/appium-tests/README.md`. Intinya Appium ini dijalanin dari sisi Windows (bukan dari WSL2), soalnya emulator Android susah jalan stabil di WSL2. Solusinya, Appium nyambung langsung ke HP fisik lewat ADB Wireless Debugging (WiFi), sementara backend-nya tetep jalan seperti biasa di WSL2/Docker.
 
-- **Foto laporan disimpan sebagai Base64 di database**, bukan diunggah ke
-  object storage terpisah. Ini pilihan pragmatis untuk skala proyek UAS;
-  tidak direkomendasikan untuk produksi karena membebani ukuran database
-  seiring bertambahnya laporan.
-- **UI Automation Testing diarahkan ke level API** (Robot Framework menguji
-  endpoint backend, bukan interaksi langsung pada UI mobile). Automasi UI
-  murni (mis. Appium) membutuhkan Android SDK/emulator yang secara teknis
-  sulit dijalankan stabil di lingkungan WSL2 tanpa akselerasi hardware
-  penuh; keputusan ini diambil untuk menjaga stabilitas *test suite* dalam
-  batas waktu pengerjaan.
-- **`network_mode: host` pada container mobile-app** hanya didukung penuh
-  di Docker native Linux (termasuk WSL2). Tidak kompatibel langsung dengan
-  Docker Desktop di Windows/macOS tanpa penyesuaian konfigurasi jaringan.
-- **Tabel `feedbacks`** dibuat manual (bukan melalui migrasi otomatis di kode
-  `initDB()`), sehingga jika volume database di-reset dari nol, tabel ini perlu
-  dibuat ulang secara manual. Hal ini menjadi catatan perbaikan (technical debt)
-  yang teridentifikasi selama pengembangan.
+3 skenario yang diuji: tambah laporan, hapus laporan, dan validasi input kosong — semuanya pass.
 
----
+## Beberapa keputusan & keterbatasan yang aku sadar
 
-## Kontributor
+Nulis ini biar jelas mana yang emang keputusan sadar, mana yang jadi PR ke depannya:
 
-Nasyaa — Program Studi Informatika, Universitas Muhammadiyah Karanganyar
+- **Foto disimpen sebagai Base64 langsung di database**, bukan diupload ke storage terpisah. Ini pilihan cepat buat skala tugas kuliah — kalau buat produksi beneran, jelas nggak ideal karena database bakal makin gede seiring banyaknya laporan yang masuk.
+- **`network_mode: host` di container mobile-app cuma jalan mulus di Docker native Linux** (termasuk WSL2). Kalau dijalanin di Docker Desktop Windows/Mac, kemungkinan perlu disesuaikan konfigurasi jaringannya.
+- **Tabel `feedbacks` di database dibikin manual**, bukan lewat kode migrasi otomatis kayak tabel lain. Jadi kalau volume database-nya di-reset dari nol, tabel ini perlu dibuat ulang manual. Ini technical debt yang ketauan pas development, belum sempet dibenerin permanen.
+- **Appium jalan dari Windows, bukan WSL2** — bukan karena males, tapi karena virtualisasi Android emulator di WSL2 itu emang dikenal susah stabil tanpa akselerasi hardware penuh. Jalur lewat ADB Wireless Debugging ke device fisik ternyata jadi solusi yang lebih works.
+
+## Yang ngerjain
+
+Nasyaa — Informatika, Universitas Muhammadiyah Karanganyar

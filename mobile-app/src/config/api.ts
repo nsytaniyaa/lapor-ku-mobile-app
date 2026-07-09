@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // Ganti IP ini setiap kali IP Windows berubah (cek dengan ipconfig)
-export const API_BASE_URL = 'http://10.146.130.111:3000';
+export const API_BASE_URL = 'http://192.168.1.5:3000';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
