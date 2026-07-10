@@ -23,35 +23,7 @@ Kalau login sebagai admin:
 
 ## Arsitekturnya kayak gimana
 
-Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede:
-┌─────────────────┐
-                  │   Mobile App    │
-                  │  (React Native  │
-                  │   / Expo Go)    │
-                  └────────┬────────┘
-                           │ HTTP
-                  ┌────────▼────────┐
-                  │   API Gateway   │  <- ini yang cek JWT & atur routing
-                  │    (:3000)      │
-                  └───┬────────┬────┘
-            ┌─────────┘        └─────────┐
-    ┌───────▼──────┐          ┌──────────▼───────┐
-    │ Auth Service │          │  Report Service   │
-    │   (:3001)    │          │     (:3002)       │
-    └──────┬───────┘          └─────┬──────┬──────┘
-           │                         │      │
-    ┌──────▼───────┐                 │      │ publish event
-    │  PostgreSQL   │◄────────────────┘      │ "report.created"
-    └───────────────┘                        │
-                                        ┌──────▼───────┐
-                                        │   ActiveMQ    │
-                                        │  (STOMP :61613)│
-                                        └──────┬───────┘
-                                               │ subscribe
-                                      ┌────────▼─────────┐
-                                      │ Notification      │
-                                      │ Service (:3003)   │
-                                      └───────────────────┘
+Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede
 Kenapa dipisah kayak gini? Soalnya ada dua pola komunikasi yang beda kebutuhannya:
 
 - **Yang sinkron (langsung nunggu jawaban)** — kayak login atau ambil daftar laporan, itu lewat REST API biasa: mobile app manggil API Gateway, diteruskan ke service yang bersangkutan.
