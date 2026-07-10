@@ -1,6 +1,7 @@
 # LAPOR-KU
 
-Aplikasi pelaporan masalah kampus, dibangun pakai arsitektur microservices di backend dan React Native (Expo) di sisi mobile. Ini project buat memenuhi tiga mata kuliah sekaligus — Microservices, Penjaminan Mutu Perangkat Lunak (SQA), dan Hybrid Programming — jadi selain aplikasinya harus jalan, ada juga bagian testing otomatis dan containerization yang sengaja dikerjain serius, bukan cuma tempelan.
+
+Aplikasi pelaporan masalah kampus, dibangun pakai arsitektur microservices di backend dan React Native (Expo) di sisi mobile. Ini project buat memenuhi tiga mata kuliah sekaligus — Microservices, Penjaminan Mutu Perangkat Lunak (SQA), dan Hybrid Programming — jadi selain aplikasinya harus jalan, ada juga bagian testing otomatis dan containerization.
 
 Singkatnya, mahasiswa bisa lapor masalah di sekitar kampus (lampu mati, fasilitas rusak, dll) lengkap sama foto dan lokasi GPS, terus admin bisa pantau dan proses laporan itu dari dashboard-nya sendiri.
 
@@ -21,10 +22,9 @@ Kalau login sebagai admin:
 - Export laporan ke Excel per periode bulan/tahun
 - Liat semua ulasan & rating yang masuk
 
+## Arsitekturnya 
 
-## Arsitekturnya kayak gimana
-
-Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede:
+Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi besar:
 
 ```
                   ┌─────────────────┐
@@ -63,9 +63,7 @@ Kenapa dipisah kayak gini? Soalnya ada dua pola komunikasi yang beda kebutuhanny
 - **Yang sinkron (langsung nunggu jawaban)** — kayak login atau ambil daftar laporan, itu lewat REST API biasa: mobile app manggil API Gateway, diteruskan ke service yang bersangkutan.
 - **Yang asinkron (nggak perlu nunggu)** — misalnya pas ada laporan baru masuk, Report Service nggak perlu nunggu Notification Service selesai kirim notif dulu baru lanjut. Dia cukup "lempar" pesan ke ActiveMQ, terus lanjut kerjaannya sendiri. Notification Service yang bakal ambil pesan itu kapan pun dia siap. Jadi kalau misalnya Notification Service lagi down, Report Service tetep jalan normal — nggak ikut kena imbas.
 
-
-
-## Teknologi yang dipake
+## Teknologi yang dipakai
 
 | Bagian | Teknologi |
 |---|---|
@@ -242,7 +240,3 @@ Nulis ini biar jelas mana yang emang keputusan sadar, mana yang jadi PR ke depan
 - **`network_mode: host` di container mobile-app cuma jalan mulus di Docker native Linux** (termasuk WSL2). Kalau dijalanin di Docker Desktop Windows/Mac, kemungkinan perlu disesuaikan konfigurasi jaringannya.
 - **Tabel `feedbacks` di database dibikin manual**, bukan lewat kode migrasi otomatis kayak tabel lain. Jadi kalau volume database-nya di-reset dari nol, tabel ini perlu dibuat ulang manual. Ini technical debt yang ketauan pas development, belum sempet dibenerin permanen.
 - **Appium jalan dari Windows, bukan WSL2** — bukan karena males, tapi karena virtualisasi Android emulator di WSL2 itu emang dikenal susah stabil tanpa akselerasi hardware penuh. Jalur lewat ADB Wireless Debugging ke device fisik ternyata jadi solusi yang lebih works.
-
-## Yang ngerjain
-
-Nasyaa — Informatika, Universitas Muhammadiyah Karanganyar
