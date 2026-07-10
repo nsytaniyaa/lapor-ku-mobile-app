@@ -21,13 +21,49 @@ Kalau login sebagai admin:
 - Export laporan ke Excel per periode bulan/tahun
 - Liat semua ulasan & rating yang masuk
 
+
 ## Arsitekturnya kayak gimana
 
-Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede
+Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede:
+
+```
+                  ┌─────────────────┐
+                  │   Mobile App    │
+                  │  (React Native  │
+                  │   / Expo Go)    │
+                  └────────┬────────┘
+                           │ HTTP
+                  ┌────────▼────────┐
+                  │   API Gateway   │  <- ini yang cek JWT & atur routing
+                  │    (:3000)      │
+                  └───┬────────┬────┘
+            ┌─────────┘        └─────────┐
+    ┌───────▼──────┐          ┌──────────▼───────┐
+    │ Auth Service │          │  Report Service  │
+    │   (:3001)    │          │     (:3002)      │
+    └──────┬───────┘          └─────┬──────┬─────┘
+           │                        │      │
+    ┌──────▼───────┐                │      │ publish event
+    │  PostgreSQL   │◄──────────────┘      │ "report.created"
+    └───────────────┘                      │
+                                           └───┐
+                                        ┌──────▼───────┐
+                                        │   ActiveMQ   │
+                                        │(STOMP :61613)│
+                                        └──────┬───────┘
+                                               │ subscribe
+                                      ┌────────▼─────────┐
+                                      │ Notification     │
+                                      │ Service (:3003)  │
+                                      └──────────────────┘
+```
+
 Kenapa dipisah kayak gini? Soalnya ada dua pola komunikasi yang beda kebutuhannya:
 
 - **Yang sinkron (langsung nunggu jawaban)** — kayak login atau ambil daftar laporan, itu lewat REST API biasa: mobile app manggil API Gateway, diteruskan ke service yang bersangkutan.
 - **Yang asinkron (nggak perlu nunggu)** — misalnya pas ada laporan baru masuk, Report Service nggak perlu nunggu Notification Service selesai kirim notif dulu baru lanjut. Dia cukup "lempar" pesan ke ActiveMQ, terus lanjut kerjaannya sendiri. Notification Service yang bakal ambil pesan itu kapan pun dia siap. Jadi kalau misalnya Notification Service lagi down, Report Service tetep jalan normal — nggak ikut kena imbas.
+
+
 
 ## Teknologi yang dipake
 
@@ -46,6 +82,7 @@ Kenapa dipisah kayak gini? Soalnya ada dua pola komunikasi yang beda kebutuhanny
 | Chart & export Excel | react-native-chart-kit, xlsx |
 
 ## Struktur folder
+```
 lapor-ku/
 ├── backend/
 │   ├── api-gateway/          # gerbang masuk semua request, cek JWT
@@ -60,6 +97,8 @@ lapor-ku/
 │   ├── robot-tests/            # integration test (level API)
 │   └── appium-tests/           # UI automation test (level tampilan HP)
 └── README.md
+```
+
 ## Sebelum mulai
 
 Yang perlu ada di komputer kamu:
