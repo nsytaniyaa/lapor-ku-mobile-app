@@ -43,7 +43,7 @@ Backend-nya dipecah jadi beberapa service kecil, bukan satu aplikasi gede:
     │   (:3001)    │          │     (:3002)      │
     └──────┬───────┘          └─────┬──────┬─────┘
            │                        │      │
-    ┌──────▼───────┐                │      │ publish event
+    ┌──────▼────────┐               │      │ publish event
     │  PostgreSQL   │◄──────────────┘      │ "report.created"
     └───────────────┘                      │
                                            └───┐
